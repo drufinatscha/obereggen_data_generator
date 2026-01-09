@@ -1,0 +1,3 @@
+# ignore api_data and generated_classes directories
+api_data/
+generated_data/
