@@ -11,12 +11,13 @@ class DimCashDesk(SchemaComponent):
         columns = [
             Column("cash_desk_id", "INTEGER", "PRIMARY KEY NOT NULL"),
             Column("cash_desk_name", "VARCHAR", "NOT NULL"),
-            Column("ski_area", "VARCHAR"),
+            Column("ski_area", "VARCHAR", "NOT NULL"),
         ]
         super().__init__(name, columns)
         self.cash_desks = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
+        """Generate cash desk dimension data."""
         # make ids 1-N handled by CashDeskModel
         # obereggen has 6 cash desks, pampeago 4, predazzo 5 with names "Cash Desk 1", "Cash Desk 2", ...
         # ski areas: "obereggen", "pampeago", "predazzo"

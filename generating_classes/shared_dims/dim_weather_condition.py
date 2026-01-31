@@ -6,9 +6,9 @@ from models.shared.weather_condition_model import WeatherConditionModel
 
 
 class DimWeatherCondition(SchemaComponent):
-    def __init__(self, conditions=None):
+    def __init__(self):
         name = "dim_weather_condition"
-        self.conditions = conditions or [
+        self.conditions = [
             "perfect", "good", "fair", "poor", "stormy", "unsafe"]
 
         columns = [
@@ -18,7 +18,7 @@ class DimWeatherCondition(SchemaComponent):
         super().__init__(name, columns)
         self.weather_conditions = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """Demonstrates Polymorphism: implementing the abstract method."""
         # Clear previous data and reset counter
         self.weather_conditions = []

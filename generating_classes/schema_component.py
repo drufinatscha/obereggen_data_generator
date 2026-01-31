@@ -1,15 +1,38 @@
-class SchemaComponent:
-    # this class should act as a blueprint for other classes
-    def __init__(self, name, arguments):
-        self.name = name
-        self.table_name = name  # Alias for consistency
-        self.arguments = arguments
-        self.columns = arguments  # Alias for consistency
+from abc import ABC, abstractmethod
+from typing import List, Dict, Any
 
-    def create_table_sql(self):
-        # this works for every subclass
-        # generate sql table statement for creating a table with its name and arguments
-        # arguments can be a list of Column objects or a list of dicts
+
+class SchemaComponent(ABC):
+    """
+    Abstract base class for all dimension and fact tables.
+
+    This class enforces a contract that all subclasses must implement
+    the generate_data method, demonstrating OOP inheritance and polymorphism.
+    """
+
+    def __init__(self, name: str, arguments: List) -> None:
+        """
+        Initialize a schema component.
+
+        Args:
+            name: Table name
+            arguments: List of Column objects defining the table structure
+        """
+        self.name: str = name
+        self.table_name: str = name  # Alias for consistency
+        self.arguments: List = arguments
+        self.columns: List = arguments  # Alias for consistency
+
+    def create_table_sql(self) -> str:
+        """
+        Generate SQL CREATE TABLE statement.
+
+        This method works for every subclass, demonstrating code reuse
+        through inheritance.
+
+        Returns:
+            SQL CREATE TABLE statement as a string
+        """
         columns = []
         for arg in self.arguments:
             if hasattr(arg, '__str__'):  # Column object
@@ -22,10 +45,18 @@ class SchemaComponent:
         columns_str = ", \n    ".join(columns)
         return f"CREATE TABLE {self.name} (\n    {columns_str}\n);"
 
-    def _build_insert_from_dict(self, data_dict):
+    def _build_insert_from_dict(self, data_dict: Dict[str, Any]) -> str:
         """
-        Takes a dictionary and matches it against defined columns.
-        This demonstrates 'Defensive Programming' in OOP.
+        Build SQL INSERT statement from a dictionary.
+
+        This demonstrates 'Defensive Programming' in OOP by safely
+        handling different data types and missing values.
+
+        Args:
+            data_dict: Dictionary mapping column names to values
+
+        Returns:
+            SQL INSERT statement as a string
         """
         col_names = [col.name for col in self.columns]
         values = []
@@ -43,6 +74,18 @@ class SchemaComponent:
 
         return f"INSERT INTO {self.table_name} ({', '.join(col_names)}) VALUES ({', '.join(values)});"
 
-    def generate_data(self):
-        raise NotImplementedError(
-            "Subclasses must implement generate_data method")
+    @abstractmethod
+    def generate_data(self) -> str:
+        """
+        Generate data for this table and write to CSV.
+
+        This is an abstract method that MUST be implemented by all subclasses.
+        Each subclass implements its own data generation logic.
+
+        Returns:
+            Success message with record count
+
+        Raises:
+            NotImplementedError: If subclass doesn't implement this method
+        """
+        pass

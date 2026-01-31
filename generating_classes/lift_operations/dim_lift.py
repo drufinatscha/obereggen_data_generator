@@ -20,7 +20,8 @@ class DimLift(SchemaComponent):
         super().__init__(name, columns)
         self.lifts = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
+        """Generate lift dimension data."""
         # Clear previous data and reset counter
         self.lifts = []
         LiftModel._id_counter = 1

@@ -1,5 +1,7 @@
+from typing import List, Dict, Any
 from generating_classes.column import Column
 from generating_classes.schema_component import SchemaComponent
+from utils.exceptions import MissingDependencyError
 import csv
 import os
 import random
@@ -14,6 +16,8 @@ class FactSnowMaking(SchemaComponent):
             Column("date_id", "INTEGER", "NOT NULL REFERENCES dim_date(date_id)"),
             Column("machine_id", "INTEGER",
                    "NOT NULL REFERENCES dim_snow_machine(machine_id)"),
+            Column("slope_id", "INTEGER",
+                   "NOT NULL REFERENCES dim_slope(slope_id)"),
             Column("water_source_id", "INTEGER",
                    "NOT NULL REFERENCES dim_water_source(water_source_id)"),
             Column("energy_source_id", "INTEGER",
@@ -34,8 +38,7 @@ class FactSnowMaking(SchemaComponent):
         super().__init__(name, columns)
         self.snow_making_records = []
 
-    def generate_data(self, dim_date=None, dim_snow_machine=None, dim_water_source=None,
-                      dim_energy_source=None, date_weather_obj=None, dim_weather=None):
+    def generate_data(self) -> str:
         """
         Generate snow making data with realistic patterns:
         - Only operates when temperature is below 0°C (cold, very cold, extremely cold)
@@ -44,24 +47,22 @@ class FactSnowMaking(SchemaComponent):
         - Water usage per m³ is constant regardless of temperature
         - More production before resort opening and during low snow periods
 
-        Args:
-            dim_date: Optional DimDate object to use instead of reading CSV
-            dim_snow_machine: Optional DimSnowMachine object to use instead of reading CSV
-            dim_water_source: Optional DimWaterSource object to use instead of reading CSV
-            dim_energy_source: Optional DimEnergySource object to use instead of reading CSV
-            date_weather_obj: Optional DateWeather object to use instead of reading CSV
-            dim_weather: Optional DimWeather object to use instead of reading CSV
+        Returns:
+            str: Success message with record count
+
+        Raises:
+            MissingDependencyError: If required CSV files are missing
         """
         self.snow_making_records = []
         snow_making_id = 1
 
-        # Load dimension data - use provided objects or fall back to CSV
-        dates = self._load_dates(dim_date)
-        machines = self._load_machines(dim_snow_machine)
-        water_sources = self._load_water_sources(dim_water_source)
-        energy_sources = self._load_energy_sources(dim_energy_source)
-        date_weather = self._load_date_weather(date_weather_obj)
-        weather_data = self._load_weather_data(dim_weather)
+        # Load dimension data from CSV files
+        dates = self._load_dates()
+        machines = self._load_machines()
+        water_sources = self._load_water_sources()
+        energy_sources = self._load_energy_sources()
+        date_weather = self._load_date_weather()
+        weather_data = self._load_weather_data()
 
         print(f"Generating snow making data...")
         print(f"Date entries: {len(dates)}")
@@ -95,14 +96,28 @@ class FactSnowMaking(SchemaComponent):
             # Determine if it's night time (cheaper energy)
             hour = date_entry['hour']
             is_night = (hour >= 20 or hour < 6)
-            price_per_kwh = night_price_per_kwh if is_night else day_price_per_kwh
+
+            # Get target cost per m³ based on temperature conditions
+            target_cost_per_m3 = self._get_target_cost_per_m3(temperature)
+
+            # Calculate dynamic pricing to achieve target cost
+            # Night operations get better prices (40% cheaper)
+            price_multiplier = 0.6 if is_night else 1.0
+            price_per_kwh = (
+                day_price_per_kwh if not is_night else night_price_per_kwh) * price_multiplier
+            price_per_liter_water = 0.002 * price_multiplier
 
             # Calculate production multiplier based on season needs
             production_multiplier = self._calculate_production_multiplier(
                 date_entry, weather_info)
 
-            # Energy efficiency based on temperature (colder = more efficient)
-            energy_efficiency = self._calculate_energy_efficiency(temperature)
+            # Calculate overall efficiency based on multiple weather factors
+            weather_efficiency = self._calculate_weather_efficiency(
+                temperature,
+                weather_info.get('humidity', 'moderate'),
+                weather_info.get('precipitation', 'moderate snow'),
+                weather_info.get('sunshine', 'partly cloudy')
+            )
 
             # Decide how many machines to run (not all machines run all the time)
             num_machines_running = self._calculate_running_machines(
@@ -125,24 +140,43 @@ class FactSnowMaking(SchemaComponent):
                 # Cap at 100% capacity
                 capacity_utilization = min(1.0, capacity_utilization)
 
-                # Snow produced (m³)
+                # Snow produced (m³) - reduced by poor weather conditions
+                # Lower weather_efficiency = better conditions = more snow
+                # Higher weather_efficiency = worse conditions = less snow
+                # Formula: production scales inversely with efficiency
+                # Optimal (0.7): 1.43x production | Poor (1.3): 0.54x production
+                production_boost = 1.0 / weather_efficiency
                 snow_produced = machine['max_snow_production_m3_per_hour'] * \
-                    duration_hours * capacity_utilization
+                    duration_hours * capacity_utilization * production_boost
 
                 # Water used (liters) - proportional to snow produced
                 water_used = snow_produced * liters_per_m3
 
-                # Energy consumed (kWh) - affected by efficiency
+                # Energy consumed (kWh) - affected by weather efficiency
                 base_energy = machine['max_energy_consumption_kwh_per_hour'] * \
                     duration_hours * capacity_utilization
-                energy_consumed = base_energy * energy_efficiency
+                energy_consumed = base_energy * weather_efficiency
 
-                # Costs
+                # Costs - adjusted to match target cost per m³
                 total_water_cost = water_used * price_per_liter_water
                 total_energy_cost = energy_consumed * price_per_kwh
+                base_cost = total_water_cost + total_energy_cost
+
+                # Scale total cost to match target cost per m³ for temperature conditions
+                target_total_cost = target_cost_per_m3 * snow_produced
+                cost_adjustment_factor = target_total_cost / base_cost if base_cost > 0 else 1.0
+
+                total_water_cost = total_water_cost * cost_adjustment_factor
+                total_energy_cost = total_energy_cost * cost_adjustment_factor
                 total_cost = total_water_cost + total_energy_cost
 
-                # Cost per m³
+                # Recalculate actual prices based on adjusted costs
+                actual_price_per_liter = total_water_cost / \
+                    water_used if water_used > 0 else price_per_liter_water
+                actual_price_per_kwh = total_energy_cost / \
+                    energy_consumed if energy_consumed > 0 else price_per_kwh
+
+                # Cost per m³ - now matches target
                 cost_per_m3 = total_cost / snow_produced if snow_produced > 0 else 0
 
                 # Select random water and energy source
@@ -154,14 +188,15 @@ class FactSnowMaking(SchemaComponent):
                     'snow_making_id': snow_making_id,
                     'date_id': date_entry['date_id'],
                     'machine_id': machine['machine_id'],
+                    'slope_id': machine['slope_id'],
                     'water_source_id': water_source_id,
                     'energy_source_id': energy_source_id,
                     'weather_id': weather_id,
                     'snow_produced_m3': round(snow_produced, 2),
                     'volume_water_used_liters': round(water_used, 2),
                     'energy_consumed_kwh': round(energy_consumed, 2),
-                    'price_per_liter': round(price_per_liter_water, 4),
-                    'price_per_kwh': round(price_per_kwh, 4),
+                    'price_per_liter': round(actual_price_per_liter, 4),
+                    'price_per_kwh': round(actual_price_per_kwh, 4),
                     'total_water_cost': round(total_water_cost, 2),
                     'total_energy_cost': round(total_energy_cost, 2),
                     'total_cost': round(total_cost, 2),
@@ -226,17 +261,80 @@ class FactSnowMaking(SchemaComponent):
 
         return min(1.0, multiplier)
 
-    def _calculate_energy_efficiency(self, temperature):
+    def _calculate_weather_efficiency(self, temperature, humidity, precipitation, sunshine):
         """
-        Colder temperatures = more efficient snow making.
+        Calculate overall efficiency based on multiple weather factors.
+        Best conditions: very cold temperature, low humidity, dry, clear skies.
         Returns efficiency factor (lower = more efficient).
         """
-        efficiency = {
-            "extremely cold": 0.75,  # Very efficient (< -15°C)
-            "very cold": 0.85,       # Efficient (-15°C to -8°C)
-            "cold": 1.0,             # Normal efficiency (-8°C to 0°C)
+        # Temperature efficiency: "very cold" is optimal
+        temp_efficiency = {
+            "very cold": 0.70,        # Optimal (-15°C to -8°C)
+            "cold": 0.85,             # Less efficient (-8°C to 0°C)
+            # Less efficient (< -15°C, too cold can cause issues)
+            "extremely cold": 0.90,
         }
-        return efficiency.get(temperature, 1.0)
+        temp_factor = temp_efficiency.get(temperature, 1.0)
+
+        # Humidity efficiency: lower is better
+        humidity_efficiency = {
+            "very low": 0.85,        # Excellent
+            "low": 0.90,             # Good
+            "moderate": 1.0,         # Normal
+            "high": 1.15,            # Poor
+            "very high": 1.30,       # Very poor
+        }
+        humidity_factor = humidity_efficiency.get(humidity, 1.0)
+
+        # Precipitation efficiency: dry conditions are best
+        precip_factor = 0.85  # Default: dry/clear
+        if 'none' in precipitation.lower() or 'clear' in precipitation.lower():
+            precip_factor = 0.85  # Excellent - dry conditions
+        elif 'light' in precipitation.lower():
+            precip_factor = 0.95  # Good
+        elif 'moderate' in precipitation.lower():
+            precip_factor = 1.05  # Slightly worse
+        elif 'heavy' in precipitation.lower():
+            precip_factor = 1.20  # Poor - competing with natural precipitation
+
+        # Sunshine efficiency: less clouds (more sunshine) is better
+        sunshine_efficiency = {
+            "sunny": 0.85,           # Excellent - clear skies
+            "mostly sunny": 0.90,    # Good
+            "partly cloudy": 1.0,    # Normal
+            "mostly cloudy": 1.10,   # Poor
+            "overcast": 1.20,        # Very poor
+        }
+        sunshine_factor = sunshine_efficiency.get(sunshine, 1.0)
+
+        # Combine all factors (multiply them together)
+        overall_efficiency = temp_factor * \
+            humidity_factor * precip_factor * sunshine_factor
+
+        return overall_efficiency
+
+    def _get_target_cost_per_m3(self, temperature):
+        """
+        Get target cost per m³ based on temperature conditions.
+        Based on wet bulb temperature ranges and snowmaking efficiency.
+
+        Temperature mapping to cost ranges:
+        - cold (-3°C to 0°C): Marginal conditions → €4.50-€6.00
+        - very cold (-9°C to -16°C): Good to Ideal conditions → €1.50-€4.00
+        - extremely cold (< -18°C): Extreme cold → €2.50-€3.50
+        """
+        if temperature == "cold":  # -3°C to 0°C (Marginal)
+            return random.uniform(4.50, 6.00)
+        elif temperature == "very cold":  # -9°C to -16°C (Good to Ideal)
+            # Split into two sub-ranges for more realism
+            # -9°C to -11°C: Good (€2.50-€4.00)
+            # -12°C to -16°C: Ideal (€1.50-€2.50)
+            # Average across the range
+            return random.uniform(1.50, 4.00)
+        elif temperature == "extremely cold":  # < -18°C (Extreme cold)
+            return random.uniform(2.50, 3.50)
+        else:
+            return 3.00  # Default fallback
 
     def _calculate_running_machines(self, machines, production_multiplier):
         """
@@ -258,23 +356,23 @@ class FactSnowMaking(SchemaComponent):
             # Very low production: 10-20% of machines
             return max(1, int(total_machines * random.uniform(0.1, 0.2)))
 
-    def _load_dates(self, dim_date=None):
-        """Load date dimension data from object or CSV."""
-        if dim_date is not None:
-            return [{
-                'date_id': d.date_id,
-                'hour': d.hour,
-                'minute_quarter': d.minute_quarter,
-                'day': d.day,
-                'month': d.month,
-                'year': d.year,
-                'is_weekend': d.is_weekend,
-                'is_holiday': d.is_holiday,
-                'season_type': d.season_type
-            } for d in dim_date.dates]
+    def _load_dates(self) -> List[Dict[str, Any]]:
+        """Load date dimension data from CSV.
+
+        Returns:
+            List of date dictionaries
+
+        Raises:
+            MissingDependencyError: If dim_date.csv is missing
+        """
+        csv_path = 'generated_data/dim_date.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_date first."
+            )
 
         dates = []
-        with open('generated_data/dim_date.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 dates.append({
@@ -290,19 +388,23 @@ class FactSnowMaking(SchemaComponent):
                 })
         return dates
 
-    def _load_machines(self, dim_snow_machine=None):
-        """Load snow machine dimension data from object or CSV."""
-        if dim_snow_machine is not None:
-            return [{
-                'machine_id': m.machine_id,
-                'slope_id': m.slope_id,
-                'max_water_consumption_liters_per_hour': m.max_water_consumption_liters_per_hour,
-                'max_energy_consumption_kwh_per_hour': m.max_energy_consumption_kwh_per_hour,
-                'max_snow_production_m3_per_hour': m.max_snow_production_m3_per_hour
-            } for m in dim_snow_machine.snow_machines]
+    def _load_machines(self) -> List[Dict[str, Any]]:
+        """Load snow machine dimension data from CSV.
+
+        Returns:
+            List of machine dictionaries
+
+        Raises:
+            MissingDependencyError: If dim_snow_machine.csv is missing
+        """
+        csv_path = 'generated_data/dim_snow_machine.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_snow_machine first."
+            )
 
         machines = []
-        with open('generated_data/dim_snow_machine.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 machines.append({
@@ -314,40 +416,67 @@ class FactSnowMaking(SchemaComponent):
                 })
         return machines
 
-    def _load_water_sources(self, dim_water_source=None):
-        """Load water source IDs from object or CSV."""
-        if dim_water_source is not None:
-            return [w.water_source_id for w in dim_water_source.water_sources]
+    def _load_water_sources(self) -> List[int]:
+        """Load water source IDs from CSV.
+
+        Returns:
+            List of water source IDs
+
+        Raises:
+            MissingDependencyError: If dim_water_source.csv is missing
+        """
+        csv_path = 'generated_data/dim_water_source.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_water_source first."
+            )
 
         water_source_ids = []
-        with open('generated_data/dim_water_source.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 water_source_ids.append(int(row['water_source_id']))
         return water_source_ids
 
-    def _load_energy_sources(self, dim_energy_source=None):
-        """Load energy source IDs from object or CSV."""
-        if dim_energy_source is not None:
-            return [e.energy_source_id for e in dim_energy_source.energy_sources]
+    def _load_energy_sources(self) -> List[int]:
+        """Load energy source IDs from CSV.
+
+        Returns:
+            List of energy source IDs
+
+        Raises:
+            MissingDependencyError: If dim_energy_source.csv is missing
+        """
+        csv_path = 'generated_data/dim_energy_source.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_energy_source first."
+            )
 
         energy_source_ids = []
-        with open('generated_data/dim_energy_source.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 energy_source_ids.append(int(row['energy_source_id']))
         return energy_source_ids
 
-    def _load_date_weather(self, date_weather_obj=None):
-        """Load date-weather mapping with both weather_id and condition_id from object or CSV."""
-        if date_weather_obj is not None:
-            return {dw.date_id: {
-                'weather_id': dw.weather_id,
-                'condition_id': dw.weather_condition_id
-            } for dw in date_weather_obj.date_weathers}
+    def _load_date_weather(self) -> Dict[int, Dict[str, int]]:
+        """Load date-weather mapping with both weather_id and condition_id from CSV.
+
+        Returns:
+            Dictionary mapping date_id to weather info
+
+        Raises:
+            MissingDependencyError: If date_weather.csv is missing
+        """
+        csv_path = 'generated_data/date_weather.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate date_weather first."
+            )
 
         date_weather = {}
-        with open('generated_data/date_weather.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 date_weather[int(row['date_id'])] = {
@@ -356,19 +485,23 @@ class FactSnowMaking(SchemaComponent):
                 }
         return date_weather
 
-    def _load_weather_data(self, dim_weather=None):
-        """Load weather dimension to get temperature and precipitation info from object or CSV."""
-        if dim_weather is not None:
-            return {w.weather_id: {
-                'temperature': w.temperature,
-                'precipitation': w.precipitation,
-                'wind_speed': w.wind_speed,
-                'humidity': w.humidity,
-                'sunshine': w.sunshine
-            } for w in dim_weather.weathers}
+    def _load_weather_data(self) -> Dict[int, Dict[str, str]]:
+        """Load weather dimension to get temperature and precipitation info from CSV.
+
+        Returns:
+            Dictionary mapping weather_id to weather attributes
+
+        Raises:
+            MissingDependencyError: If dim_weather.csv is missing
+        """
+        csv_path = 'generated_data/dim_weather.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_weather first."
+            )
 
         weather_data = {}
-        with open('generated_data/dim_weather.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 weather_data[int(row['weather_id'])] = {

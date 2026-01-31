@@ -16,7 +16,8 @@ class DimSalesChannel(SchemaComponent):
         super().__init__(name, columns)
         self.sales_channels = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
+        """Generate sales channel dimension data."""
         channel_names = [
             "online",
             "cash-desk",

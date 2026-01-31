@@ -22,7 +22,7 @@ class DimSkipassType(SchemaComponent):
         super().__init__(name, columns)
         self.pass_types = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """
             skipass_type_id: integer from 1 to N
             pass_name:                 

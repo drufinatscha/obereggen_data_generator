@@ -1,9 +1,11 @@
 from generating_classes.column import Column
 from generating_classes.schema_component import SchemaComponent
 from models.skipass_sales.fact_skipass_sales_model import FactSkipassSalesModel
+from utils.exceptions import MissingDependencyError, InvalidDataError
 import csv
 import os
 import random
+from typing import List, Dict, Any
 
 
 class FactSkipassSales(SchemaComponent):
@@ -32,12 +34,16 @@ class FactSkipassSales(SchemaComponent):
             Column("tickets_sold", "INTEGER", "NOT NULL"),
         ]
         super().__init__(name, columns)
-        self.sales = []
+        self.sales: List[FactSkipassSalesModel] = []
 
-    def generate_data(self, dim_date=None, dim_customer=None, dim_cash_desk=None,
-                      dim_pass_type=None, dim_sales_channel=None, date_weather_obj=None):
+    def generate_data(self) -> str:
         """
-        Generate skipass sales data with realistic patterns:
+        Generate skipass sales data with realistic patterns.
+
+        Always reads from CSV files to ensure data independence and allow
+        individual table generation.
+
+        Features:
         - More sales around holidays (especially Dec 24 - Jan 6)
         - More sales during February holidays
         - More sales during peak season
@@ -45,24 +51,28 @@ class FactSkipassSales(SchemaComponent):
         - Less sales when weather is poor (conditions 4-6)
         - Sales only during operating hours (8:00-17:00)
 
-        Args:
-            dim_date: Optional DimDate object to use instead of reading CSV
-            dim_customer: Optional DimCustomer object to use instead of reading CSV
-            dim_cash_desk: Optional DimCashDesk object to use instead of reading CSV
-            dim_pass_type: Optional DimPassType object to use instead of reading CSV
-            dim_sales_channel: Optional DimSalesChannel object to use instead of reading CSV
-            date_weather_obj: Optional DateWeather object to use instead of reading CSV
+        Returns:
+            Success message with record count
+
+        Raises:
+            MissingDependencyError: If required dimension CSV files don't exist
+            InvalidDataError: If CSV data is corrupted
         """
         FactSkipassSalesModel._id_counter = 1
         self.sales = []
 
-        # Load dimension data - use provided objects or fall back to CSV
-        dates = self._load_dates(dim_date)
-        customers = self._load_customers(dim_customer)
-        cash_desks = self._load_cash_desks(dim_cash_desk)
-        pass_types = self._load_pass_types(dim_pass_type)
-        sales_channels = self._load_sales_channels(dim_sales_channel)
-        date_weather = self._load_date_weather(date_weather_obj)
+        # Load dimension data from CSV files
+        try:
+            dates = self._load_dates()
+            customers = self._load_customers()
+            cash_desks = self._load_cash_desks()
+            pass_types = self._load_pass_types()
+            sales_channels = self._load_sales_channels()
+            date_weather = self._load_date_weather()
+        except MissingDependencyError:
+            raise
+        except Exception as e:
+            raise InvalidDataError(f"Failed to load dimension data: {e}")
 
         print(f"Generating skipass sales data...")
         print(f"Date entries: {len(dates)}")
@@ -416,25 +426,26 @@ class FactSkipassSales(SchemaComponent):
 
         return discount
 
-    def _load_dates(self, dim_date=None):
-        """Load date dimension data from object or CSV."""
-        if dim_date is not None:
-            # Use data from dimension object
-            return [{
-                'date_id': d.date_id,
-                'hour': d.hour,
-                'minute_quarter': d.minute_quarter,
-                'day': d.day,
-                'month': d.month,
-                'year': d.year,
-                'is_weekend': d.is_weekend,
-                'is_holiday': d.is_holiday,
-                'season_type': d.season_type
-            } for d in dim_date.dates]
+    def _load_dates(self) -> List[Dict[str, Any]]:
+        """
+        Load date dimension data from CSV file.
 
-        # Fall back to CSV
+        Returns:
+            List of dictionaries containing date information
+
+        Raises:
+            MissingDependencyError: If dim_date.csv doesn't exist
+        """
+        csv_file = 'generated_data/dim_date.csv'
+
+        if not os.path.exists(csv_file):
+            raise MissingDependencyError(
+                table_name=self.table_name,
+                dependency=csv_file
+            )
+
         dates = []
-        with open('generated_data/dim_date.csv', 'r', encoding='utf-8') as f:
+        with open(csv_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 dates.append({
@@ -450,19 +461,26 @@ class FactSkipassSales(SchemaComponent):
                 })
         return dates
 
-    def _load_customers(self, dim_customer=None):
-        """Load customer dimension data from object or CSV."""
-        if dim_customer is not None:
-            # Use data from dimension object
-            return [{
-                'customer_id': c.customer_id,
-                'segment_id': c.segment_id,
-                'country': c.country_of_origin
-            } for c in dim_customer.customers]
+    def _load_customers(self) -> List[Dict[str, Any]]:
+        """
+        Load customer dimension data from CSV file.
 
-        # Fall back to CSV
+        Returns:
+            List of dictionaries containing customer information
+
+        Raises:
+            MissingDependencyError: If dim_customer.csv doesn't exist
+        """
+        csv_file = 'generated_data/dim_customer.csv'
+
+        if not os.path.exists(csv_file):
+            raise MissingDependencyError(
+                table_name=self.table_name,
+                dependency=csv_file
+            )
+
         customers = []
-        with open('generated_data/dim_customer.csv', 'r', encoding='utf-8') as f:
+        with open(csv_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 customers.append({
@@ -472,57 +490,101 @@ class FactSkipassSales(SchemaComponent):
                 })
         return customers
 
-    def _load_cash_desks(self, dim_cash_desk=None):
-        """Load cash desk IDs from object or CSV."""
-        if dim_cash_desk is not None:
-            # Use data from dimension object
-            return [c.cash_desk_id for c in dim_cash_desk.cash_desks]
+    def _load_cash_desks(self) -> List[int]:
+        """
+        Load cash desk IDs from CSV file.
 
-        # Fall back to CSV
+        Returns:
+            List of cash desk IDs
+
+        Raises:
+            MissingDependencyError: If dim_cash_desk.csv doesn't exist
+        """
+        csv_file = 'generated_data/dim_cash_desk.csv'
+
+        if not os.path.exists(csv_file):
+            raise MissingDependencyError(
+                table_name=self.table_name,
+                dependency=csv_file
+            )
+
         cash_desk_ids = []
-        with open('generated_data/dim_cash_desk.csv', 'r', encoding='utf-8') as f:
+        with open(csv_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 cash_desk_ids.append(int(row['cash_desk_id']))
         return cash_desk_ids
 
-    def _load_pass_types(self, dim_pass_type=None):
-        """Load pass type IDs from object or CSV."""
-        if dim_pass_type is not None:
-            # Use data from dimension object
-            return [p.pass_type_id for p in dim_pass_type.pass_types]
+    def _load_pass_types(self) -> List[int]:
+        """
+        Load pass type IDs from CSV file.
 
-        # Fall back to CSV
+        Returns:
+            List of pass type IDs
+
+        Raises:
+            MissingDependencyError: If dim_skipass_type.csv doesn't exist
+        """
+        csv_file = 'generated_data/dim_skipass_type.csv'
+
+        if not os.path.exists(csv_file):
+            raise MissingDependencyError(
+                table_name=self.table_name,
+                dependency=csv_file
+            )
+
         pass_type_ids = []
-        with open('generated_data/dim_pass_type.csv', 'r', encoding='utf-8') as f:
+        with open(csv_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                pass_type_ids.append(int(row['pass_type_id']))
+                pass_type_ids.append(int(row['skipass_type_id']))
         return pass_type_ids
 
-    def _load_sales_channels(self, dim_sales_channel=None):
-        """Load sales channel IDs from object or CSV."""
-        if dim_sales_channel is not None:
-            # Use data from dimension object
-            return [s.channel_id for s in dim_sales_channel.sales_channels]
+    def _load_sales_channels(self) -> List[int]:
+        """
+        Load sales channel IDs from CSV file.
 
-        # Fall back to CSV
+        Returns:
+            List of sales channel IDs
+
+        Raises:
+            MissingDependencyError: If dim_sales_channel.csv doesn't exist
+        """
+        csv_file = 'generated_data/dim_sales_channel.csv'
+
+        if not os.path.exists(csv_file):
+            raise MissingDependencyError(
+                table_name=self.table_name,
+                dependency=csv_file
+            )
+
         channel_ids = []
-        with open('generated_data/dim_sales_channel.csv', 'r', encoding='utf-8') as f:
+        with open(csv_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                channel_ids.append(int(row['channel_id']))
+                channel_ids.append(int(row['sales_channel_id']))
         return channel_ids
 
-    def _load_date_weather(self, date_weather_obj=None):
-        """Load date-weather mapping from object or CSV."""
-        if date_weather_obj is not None:
-            # Use data from date_weather object
-            return {dw.date_id: dw.weather_condition_id for dw in date_weather_obj.date_weathers}
+    def _load_date_weather(self) -> Dict[int, int]:
+        """
+        Load date-weather mapping from CSV file.
 
-        # Fall back to CSV
+        Returns:
+            Dictionary mapping date_id to weather_condition_id
+
+        Raises:
+            MissingDependencyError: If date_weather.csv doesn't exist
+        """
+        csv_file = 'generated_data/date_weather.csv'
+
+        if not os.path.exists(csv_file):
+            raise MissingDependencyError(
+                table_name=self.table_name,
+                dependency=csv_file
+            )
+
         date_weather = {}
-        with open('generated_data/date_weather.csv', 'r', encoding='utf-8') as f:
+        with open(csv_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 date_weather[int(row['date_id'])] = int(

@@ -26,7 +26,7 @@ class DimSnowMachine(SchemaComponent):
         super().__init__(name, columns)
         self.snow_machines = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """
         Generates realistic snow machine data for Obereggen.
         Focuses on local manufacturers (TechnoAlpin, Sufag).

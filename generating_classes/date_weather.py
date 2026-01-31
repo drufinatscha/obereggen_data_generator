@@ -1,9 +1,11 @@
+from typing import Dict, List, Any, Optional, Tuple
 import csv
 import os
 import requests
 from datetime import datetime
 from generating_classes.column import Column
 from generating_classes.schema_component import SchemaComponent
+from utils.exceptions import MissingDependencyError
 
 
 class DateWeather(SchemaComponent):
@@ -27,7 +29,7 @@ class DateWeather(SchemaComponent):
         self.date_weather_records = []
         self.weather_by_params = {}
 
-    def _fetch_real_weather_data(self):
+    def _fetch_real_weather_data(self) -> Dict[str, List[Any]]:
         """
         Fetch real weather data from Open-Meteo API for Obereggen ski resort.
         Returns hourly weather data.
@@ -52,7 +54,7 @@ class DateWeather(SchemaComponent):
             raise Exception(
                 f"Failed to fetch weather data from Open-Meteo API: {e}")
 
-    def _save_api_data_to_csv(self, weather_data, date_id_map):
+    def _save_api_data_to_csv(self, weather_data: Dict[str, List[Any]], date_id_map: Dict[Tuple[int, int, int, int], List[int]]) -> None:
         """
         Save API weather data to CSV file for reuse.
 
@@ -97,7 +99,7 @@ class DateWeather(SchemaComponent):
 
         print(f"✓ API data saved to {csv_filename}")
 
-    def _load_api_data_from_csv(self):
+    def _load_api_data_from_csv(self) -> Optional[Dict[str, List[Any]]]:
         """
         Load weather data from previously saved CSV file.
         Returns data in the same format as _fetch_real_weather_data().
@@ -140,7 +142,7 @@ class DateWeather(SchemaComponent):
             f"✓ Loaded {len(weather_data['time'])} hourly weather records from cache")
         return weather_data
 
-    def _map_temperature(self, temp_celsius):
+    def _map_temperature(self, temp_celsius: float) -> str:
         """Map temperature in Celsius to categorical ranges."""
         if temp_celsius < -15:
             return "extremely cold"
@@ -157,7 +159,7 @@ class DateWeather(SchemaComponent):
         else:
             return "warm"
 
-    def _map_precipitation(self, precip_mm, temp_celsius):
+    def _map_precipitation(self, precip_mm: float, temp_celsius: float) -> str:
         """Map precipitation in mm to categorical ranges, considering temperature for snow/rain."""
         if precip_mm == 0:
             return "no precipitation"
@@ -180,7 +182,7 @@ class DateWeather(SchemaComponent):
             else:
                 return "heavy rain"
 
-    def _map_wind_speed(self, wind_kmh):
+    def _map_wind_speed(self, wind_kmh: float) -> str:
         """Map wind speed in km/h to categorical ranges."""
         if wind_kmh < 15:
             return "calm"
@@ -191,7 +193,7 @@ class DateWeather(SchemaComponent):
         else:
             return "storm"
 
-    def _map_humidity(self, humidity_percent):
+    def _map_humidity(self, humidity_percent: float) -> str:
         """Map humidity percentage to categorical ranges."""
         if humidity_percent < 30:
             return "very low"
@@ -204,7 +206,7 @@ class DateWeather(SchemaComponent):
         else:
             return "very high"
 
-    def _map_sunshine(self, cloud_cover_percent):
+    def _map_sunshine(self, cloud_cover_percent: float) -> str:
         """Map cloud cover percentage to sunshine categories."""
         if cloud_cover_percent < 20:
             return "sunny"
@@ -213,15 +215,18 @@ class DateWeather(SchemaComponent):
         else:
             return "foggy"
 
-    def _load_weather_patterns(self):
+    def _load_weather_patterns(self) -> None:
         """
         Load all weather combinations from CSV and index them by their parameters.
         Stores both weather_id and condition_id from dim_weather.csv.
+
+        Raises:
+            MissingDependencyError: If dim_weather.csv is missing
         """
         weather_csv = "generated_data/dim_weather.csv"
         if not os.path.exists(weather_csv):
-            raise FileNotFoundError(
-                f"Weather CSV not found. Please generate dim_weather first.")
+            raise MissingDependencyError(
+                f"Required file '{weather_csv}' not found. Generate dim_weather first.")
 
         with open(weather_csv, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
@@ -241,7 +246,7 @@ class DateWeather(SchemaComponent):
                     'condition_id': condition_id
                 }
 
-    def _get_weather_id_from_params(self, params):
+    def _get_weather_id_from_params(self, params: Tuple[str, str, str, str, str]) -> Dict[str, int]:
         """Returns a dictionary containing weather_id and the CSV's condition_id."""
         if params in self.weather_by_params:
             return self.weather_by_params[params]
@@ -250,11 +255,17 @@ class DateWeather(SchemaComponent):
         print(f"Warning: Weather combination not found: {params}")
         return {'weather_id': 1, 'condition_id': 1}
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """
         Generate weather assignments using real weather data from Open-Meteo API.
         Maps each date_id to real weather conditions.
         Uses cached API data if available, otherwise fetches from API.
+
+        Returns:
+            str: Success message with record count
+
+        Raises:
+            MissingDependencyError: If required dependency files are missing
         """
         # Load weather patterns first
         self._load_weather_patterns()
@@ -262,8 +273,8 @@ class DateWeather(SchemaComponent):
         # Load dates from CSV
         date_csv = "generated_data/dim_date.csv"
         if not os.path.exists(date_csv):
-            raise FileNotFoundError(
-                f"Date CSV not found. Please generate dim_date first.")
+            raise MissingDependencyError(
+                f"Required file '{date_csv}' not found. Generate dim_date first.")
 
         dates = []
         date_id_map = {}  # Map (year, month, day, hour) -> [date_ids]

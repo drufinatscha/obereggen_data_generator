@@ -33,11 +33,12 @@ class DimCustomer(SchemaComponent):
 
         self.customers = []
 
-    def generate_data(self, count=1000000):
+    def generate_data(self) -> str:
         """
-        Generates N customers with realistic weighted distribution for countries 
+        Generates 1,000,000 customers with realistic weighted distribution for countries 
         and pass types, saving directly to CSV in batches to optimize memory.
         """
+        count = 1000000
         CustomerModel._id_counter = 1
         os.makedirs('generated_data', exist_ok=True)
         csv_filename = f"generated_data/{self.table_name}.csv"

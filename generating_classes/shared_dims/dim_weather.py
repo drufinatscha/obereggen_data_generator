@@ -21,7 +21,7 @@ class DimWeather(SchemaComponent):
         super().__init__(name, columns)
         self.weathers = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """
         Generate SQL INSERT statements for all combinations of weather metrics.
         For ski resorts: cold is good, moderate snow is ideal, low wind is preferred.

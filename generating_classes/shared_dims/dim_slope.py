@@ -18,7 +18,7 @@ class DimSlope(SchemaComponent):
         super().__init__(name, columns)
         self.slopes = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """
         the values should be:
         slope_id: integer from 1 to N

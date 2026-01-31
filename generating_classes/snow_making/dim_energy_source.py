@@ -16,7 +16,8 @@ class DimEnergySource(SchemaComponent):
         super().__init__(name, columns)
         self.energy_sources = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
+        """Generate energy source dimension data."""
         # source_id is auto-generated
         # source_name are energy providers (e.g. "Alperia", "Dolomiti Energia", etc.)
         # energy_type can be "renewable", "non-renewable", etc.

@@ -15,7 +15,8 @@ class DimWaterSource(SchemaComponent):
         super().__init__(name, columns)
         self.water_sources = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
+        """Generate water source dimension data."""
         # water_source_id is auto-generated
         # water_source_name can be "lake", "river", "reservoir", etc.
         water_source_names = [

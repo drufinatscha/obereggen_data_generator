@@ -16,7 +16,7 @@ class DimCustomerSegment(SchemaComponent):
         super().__init__(name, columns)
         self.customer_segments = []
 
-    def generate_data(self):
+    def generate_data(self) -> str:
         """ 
         segment_id: integer from 1 to N
         pass_category: 1 to 26 from dim_pass_type

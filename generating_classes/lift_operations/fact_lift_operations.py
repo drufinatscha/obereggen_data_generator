@@ -1,6 +1,8 @@
+from typing import List, Dict, Any
 from generating_classes.column import Column
 from generating_classes.schema_component import SchemaComponent
 from models.lift_operations.fact_lift_operations_model import FactLiftOperationsModel
+from utils.exceptions import MissingDependencyError
 import csv
 import os
 import random
@@ -29,8 +31,7 @@ class FactLiftOperations(SchemaComponent):
         super().__init__(name, columns)
         self.lift_operations = []
 
-    def generate_data(self, dim_date=None, dim_lift=None, dim_slope=None,
-                      dim_customer_segment=None, date_weather_obj=None):
+    def generate_data(self) -> str:
         """
         Generate lift operations data - one entry per ride per person.
         - More rides during good weather, high season, weekends, holidays
@@ -38,22 +39,21 @@ class FactLiftOperations(SchemaComponent):
         - Duration must be >= lift's base duration (with queue time added during busy periods)
         - Operates during ski hours (8:30-16:30)
 
-        Args:
-            dim_date: Optional DimDate object to use instead of reading CSV
-            dim_lift: Optional DimLift object to use instead of reading CSV
-            dim_slope: Optional DimSlope object to use instead of reading CSV
-            dim_customer_segment: Optional DimCustomerSegment object to use instead of reading CSV
-            date_weather_obj: Optional DateWeather object to use instead of reading CSV
+        Returns:
+            str: Success message with record count
+
+        Raises:
+            MissingDependencyError: If required CSV files are missing
         """
         FactLiftOperationsModel._lift_operation_id_counter = 1
         self.lift_operations = []
 
-        # Load dimension data - use provided objects or fall back to CSV
-        dates = self._load_dates(dim_date)
-        lifts = self._load_lifts(dim_lift)
-        slopes = self._load_slopes(dim_slope)
-        segments = self._load_customer_segments(dim_customer_segment)
-        date_weather = self._load_date_weather(date_weather_obj)
+        # Load dimension data from CSV files
+        dates = self._load_dates()
+        lifts = self._load_lifts()
+        slopes = self._load_slopes()
+        segments = self._load_customer_segments()
+        date_weather = self._load_date_weather()
 
         # Create lift-to-slopes mapping (lifts connect to specific slopes)
         lift_slope_map = self._create_lift_slope_mapping(lifts, slopes)
@@ -147,7 +147,7 @@ class FactLiftOperations(SchemaComponent):
         os.makedirs('generated_data', exist_ok=True)
         csv_filename = f"generated_data/{self.table_name}.csv"
 
-        batch_size = 100000
+        batch_size = 1000000
         total_records = len(self.lift_operations)
 
         print(
@@ -295,23 +295,23 @@ class FactLiftOperations(SchemaComponent):
 
         return lift_slope_map
 
-    def _load_dates(self, dim_date=None):
-        """Load date dimension data from object or CSV."""
-        if dim_date is not None:
-            return [{
-                'date_id': d.date_id,
-                'hour': d.hour,
-                'minute_quarter': d.minute_quarter,
-                'day': d.day,
-                'month': d.month,
-                'year': d.year,
-                'is_weekend': d.is_weekend,
-                'is_holiday': d.is_holiday,
-                'season_type': d.season_type
-            } for d in dim_date.dates]
+    def _load_dates(self) -> List[Dict[str, Any]]:
+        """Load date dimension data from CSV.
+
+        Returns:
+            List of date dictionaries
+
+        Raises:
+            MissingDependencyError: If dim_date.csv is missing
+        """
+        csv_path = 'generated_data/dim_date.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_date first."
+            )
 
         dates = []
-        with open('generated_data/dim_date.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 dates.append({
@@ -327,18 +327,23 @@ class FactLiftOperations(SchemaComponent):
                 })
         return dates
 
-    def _load_lifts(self, dim_lift=None):
-        """Load lift dimension data from object or CSV."""
-        if dim_lift is not None:
-            return [{
-                'lift_id': l.lift_id,
-                'lift_name': l.lift_name,
-                'ski_area': l.ski_area,
-                'duration_minutes': l.duration_minutes
-            } for l in dim_lift.lifts]
+    def _load_lifts(self) -> List[Dict[str, Any]]:
+        """Load lift dimension data from CSV.
+
+        Returns:
+            List of lift dictionaries
+
+        Raises:
+            MissingDependencyError: If dim_lift.csv is missing
+        """
+        csv_path = 'generated_data/dim_lift.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_lift first."
+            )
 
         lifts = []
-        with open('generated_data/dim_lift.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 lifts.append({
@@ -349,16 +354,23 @@ class FactLiftOperations(SchemaComponent):
                 })
         return lifts
 
-    def _load_slopes(self, dim_slope=None):
-        """Load slope dimension data from object or CSV."""
-        if dim_slope is not None:
-            return [{
-                'slope_id': s.slope_id,
-                'ski_area': s.ski_area
-            } for s in dim_slope.slopes]
+    def _load_slopes(self) -> List[Dict[str, Any]]:
+        """Load slope dimension data from CSV.
+
+        Returns:
+            List of slope dictionaries
+
+        Raises:
+            MissingDependencyError: If dim_slope.csv is missing
+        """
+        csv_path = 'generated_data/dim_slope.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_slope first."
+            )
 
         slopes = []
-        with open('generated_data/dim_slope.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 slopes.append({
@@ -367,28 +379,45 @@ class FactLiftOperations(SchemaComponent):
                 })
         return slopes
 
-    def _load_customer_segments(self, dim_customer_segment=None):
-        """Load customer segment IDs from object or CSV."""
-        if dim_customer_segment is not None:
-            return [s.segment_id for s in dim_customer_segment.segments]
+    def _load_customer_segments(self) -> List[int]:
+        """Load customer segment IDs from CSV.
+
+        Returns:
+            List of segment IDs
+
+        Raises:
+            MissingDependencyError: If dim_customer_segment.csv is missing
+        """
+        csv_path = 'generated_data/dim_customer_segment.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate dim_customer_segment first."
+            )
 
         segment_ids = []
-        with open('generated_data/dim_customer_segment.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 segment_ids.append(int(row['segment_id']))
         return segment_ids
 
-    def _load_date_weather(self, date_weather_obj=None):
-        """Load date-weather mapping with both weather_id and condition_id from object or CSV."""
-        if date_weather_obj is not None:
-            return {dw.date_id: {
-                'weather_id': dw.weather_id,
-                'condition_id': dw.weather_condition_id
-            } for dw in date_weather_obj.date_weathers}
+    def _load_date_weather(self) -> Dict[int, Dict[str, int]]:
+        """Load date-weather mapping with both weather_id and condition_id from CSV.
+
+        Returns:
+            Dictionary mapping date_id to weather info
+
+        Raises:
+            MissingDependencyError: If date_weather.csv is missing
+        """
+        csv_path = 'generated_data/date_weather.csv'
+        if not os.path.exists(csv_path):
+            raise MissingDependencyError(
+                f"Required file '{csv_path}' not found. Generate date_weather first."
+            )
 
         date_weather = {}
-        with open('generated_data/date_weather.csv', 'r', encoding='utf-8') as f:
+        with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
                 date_weather[int(row['date_id'])] = {

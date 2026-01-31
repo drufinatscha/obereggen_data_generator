@@ -1,5 +1,5 @@
 import csv
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import os
 from generating_classes.column import Column
 from generating_classes.schema_component import SchemaComponent
@@ -11,9 +11,11 @@ class DimDate(SchemaComponent):
         name = "dim_date"
         columns = [
             Column("date_id", "INTEGER", "PRIMARY KEY NOT NULL"),
-            # use 0, 15, 30, 45 for quarter minutes
+            # add a column for the full date for easier joins
+            Column("full_datetime", "DATETIME", "NOT NULL"),
+            # minute_quarter: 0, 15, 30, 45
             # fact_lift_operations accesses minutes 8:30 to 16:30
-            Column("minute_quarter", "INTEGER", "NOT NULL"),
+            Column("minute_quarter", "DECIMAL", "NOT NULL"),
             # fact_skipass_sales accesses only hours from 8-17
             Column("hour", "INTEGER", "NOT NULL"),
             # early_morning, morning, midday, afternoon, night
@@ -33,8 +35,9 @@ class DimDate(SchemaComponent):
         super().__init__(name, columns)
         self.dates = []
 
-    def generate_data(self):
-     # 1. Reset counter and prepare file path
+    def generate_data(self) -> str:
+        """Generate date dimension data."""
+        # Reset counter and prepare file path
         DateModel._id_counter = 1
         os.makedirs('generated_data', exist_ok=True)
         csv_filename = f"generated_data/{self.table_name}.csv"
@@ -43,7 +46,7 @@ class DimDate(SchemaComponent):
         start_date = date(2024, 11, 1)
         end_date = date(2025, 4, 30)
 
-        # 2. Open file and setup CSV writer
+        # Open file and setup CSV writer
         with open(csv_filename, 'w', newline='', encoding='utf-8') as csvfile:
             fieldnames = [col.name for col in self.columns]
             writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
@@ -61,11 +64,13 @@ class DimDate(SchemaComponent):
                     for minute in [0, 15, 30, 45]:
                         # CREATE THE OBJECT
                         new_date = DateModel(
-                            year=current_day.year,
-                            month=current_day.month,
-                            day=current_day.day,
-                            hour=hour,
-                            minute=minute
+                            full_datetime=datetime(
+                                year=current_day.year,
+                                month=current_day.month,
+                                day=current_day.day,
+                                hour=hour,
+                                minute=minute
+                            )
                         )
 
                         # Add to batch (using __dict__ for direct mapping)

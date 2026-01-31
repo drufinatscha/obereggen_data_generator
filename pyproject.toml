@@ -1,0 +1,10 @@
+[project]
+name = "ski-resort-data-warehouse"
+version = "0.1.0"
+description = "A Python-based data warehouse generator for ski resort operations"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "faker>=22.0.0",
+    "requests>=2.31.0",
+]
