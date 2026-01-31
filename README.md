@@ -2,6 +2,8 @@
 
 A Python-based data warehouse generator for ski resort operations, demonstrating advanced Object-Oriented Programming (OOP), data structures, and algorithmic data generation.
 
+**GitHub Repository**: https://github.com/drufinatscha/obereggen_data_generator.git
+
 ## � Quick Start
 
 ### Prerequisites
@@ -32,7 +34,6 @@ python main.py
 The script generates:
 - `create_tables.sql` - DDL statements for all tables
 - `generated_data/*.csv` - CSV files with synthetic data
-- `import_csv.sql` - SQL import statements (for reference)
 
 ## 📋 Project Overview
 
@@ -41,6 +42,10 @@ This project generates a complete star schema data warehouse for a ski resort, i
 - **Lift operations** and customer movements
 - **Snow making** operations and resource usage
 - **Weather conditions** and their impact on operations
+
+### Project Purpose
+
+This data generator was specifically created to support a parallel Data Warehouse course project. The generated data was essential for completing the data warehouse implementation and analysis tasks required in that course. My group used the synthetic data produced by this generator to populate our data warehouse and perform comprehensive data analysis.
 
 ### Why CSV Files?
 
